@@ -20,6 +20,11 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   Set-Content -Encoding utf8 (Join-Path $Base "identidad-$Caso.txt")
 $nuevo = Join-Path $Base 'inst\ulox-business-escritorio-setup.exe'
 $previo = Join-Path $Base 'prev\ulox-business-escritorio-setup.exe'
+if ($Caso -eq 'auto-business') {
+  # Actualizacion automatica: 0.2.0 publicada instalada; ¿la lleva su propio actualizador a la 0.3.0 publicada?
+  & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'auto.ps1') -Previo $previo -Producto 'ULOX Business' -Esperada '0.3.0' -Evidencia $ev
+  exit $LASTEXITCODE
+}
 $a = @('-Instalador', $nuevo, '-Producto', 'ULOX Business', '-Evidencia', $ev)
 if ($Caso -eq 'actualiza-business') { $a += @('-Previo', $previo) }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'prueba-local.ps1') @a
