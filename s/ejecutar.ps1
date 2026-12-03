@@ -1,0 +1,21 @@
+# Ejecuta un caso de prueba-local.ps1 con el entorno del usuario REAL del proceso (Start-Process -Credential hereda
+# el entorno del padre: se recalculan LOCALAPPDATA/APPDATA/TEMP desde el token).
+param([Parameter(Mandatory = $true)][string]$Caso, [Parameter(Mandatory = $true)][string]$Base)
+$ErrorActionPreference = 'Continue'
+$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'; $env:TMP = $env:TEMP
+$env:USERNAME = [Environment]::UserName
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+$ev = Join-Path $Base "ev\$Caso"
+New-Item -ItemType Directory -Force $ev | Out-Null
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+@("usuario=$([Environment]::UserName)", "admin=$admin", "sesion=$((Get-Process -Id $PID).SessionId)", "LOCALAPPDATA=$env:LOCALAPPDATA", "APPDATA=$env:APPDATA", "TEMP=$env:TEMP", '--- whoami /groups') + @(whoami /groups) |
+  Set-Content -Encoding utf8 (Join-Path $Base "identidad-$Caso.txt")
+$nuevo = Join-Path $Base 'inst\ulox-business-escritorio-setup.exe'
+$previo = Join-Path $Base 'prev\ulox-business-escritorio-setup.exe'
+$a = @('-Instalador', $nuevo, '-Producto', 'ULOX Business', '-Evidencia', $ev)
+if ($Caso -eq 'actualiza-business') { $a += @('-Previo', $previo) }
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'prueba-local.ps1') @a
+exit $LASTEXITCODE
