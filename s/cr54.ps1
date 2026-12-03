@@ -31,7 +31,7 @@ function Entrada {
 function Esperar([scriptblock]$c, [int]$s) { $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $s) { if (& $c) { return $true }; Start-Sleep -Milliseconds 500 }; return [bool](& $c) }
 function Version { $e = Entrada; $fv = if (Test-Path $exeApp) { (Get-Item $exeApp).VersionInfo.ProductVersion } else { 'sin-exe' }; return "entrada=$($e.DisplayVersion) exe=$fv" }
 $vivos = { @(Get-CimInstance Win32_Process -Filter "Name='ulox-desktop.exe' OR Name='uloxsc.exe'" -ErrorAction SilentlyContinue) }
-function Instaladores { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'setup|install|nsis|^Au_' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }) }
+function Instaladores { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'setup|install|nsis|^Au_' -and $_.Name -notin @('TrustedInstaller.exe', 'msiexec.exe') } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }) }
 
 function Instalar([string]$exe) {
   $sha = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()

@@ -43,6 +43,12 @@ ws.onclose = () => { for (const f of pend.values()) f({}); pend.clear(); };
 const cdp = (method, params = {}) => new Promise((res) => { if (ws.readyState !== 1) return res({}); const id = ++n; pend.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
 const ev = async (e) => (await cdp('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
 const orden = (o) => ev(`(async()=>{try{return JSON.stringify(await Promise.race([window.__TAURI_INTERNALS__.invoke(${JSON.stringify(o)}),new Promise((_,j)=>setTimeout(()=>j("tiempo agotado 300 s"),300000))]))}catch(e){return "error: "+String(e).slice(0,200)}})()`);
+// En la primera sesion tras instalar, la pagina CDP aparece antes de que Tauri inyecte __TAURI_INTERNALS__ (medido en
+// run 47117693018: «Cannot read properties of undefined (reading 'invoke')»). Se espera a que exista (hasta 90 s).
+for (let i = 0; i < 90 && salio === null; i++) {
+  if ((await ev('typeof window.__TAURI_INTERNALS__?.invoke')) === 'function') { r.espera_tauri_s = i; break; }
+  await dormir(1000);
+}
 r.version = await ev('(async()=>{try{return await window.__TAURI_INTERNALS__.invoke("plugin:app|version")}catch(e){return "error: "+String(e).slice(0,120)}})()');
 // Estado hasta que acaba la busqueda de arranque (el dialogo «ULOX: actualización» la deja esperando al usuario).
 let fase = null;
