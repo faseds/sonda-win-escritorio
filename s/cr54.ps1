@@ -5,7 +5,8 @@
 #   actualiza   : 0.3.1 -> canal A (0.3.2 contador 5) + Instalar; reinicio: canal A otra vez (contador igual: al_dia);
 #                 canal D (0.3.1 contador 6, degradacion) -> rechazo version, sigue 0.3.2.
 #   rechazos    : 0.3.1 -> canal B (tauri.json firmado con OTRA clave minisign) + Instalar -> rechazo firma_updater;
-#                 canal C1 (un byte del .ulxp cambiado) y C2 (paquete de OTRO escenario) -> rechazo paquete;
+#                 canal C1 (un byte del .ulxp cambiado), C2 (paquete de OTRO escenario) y C3 (un byte del manifiesto
+#                 firmado, contenedor bien formado) -> rechazo paquete;
 #                 canal A + Mas tarde -> aplazada. Siempre sigue la 0.3.1.
 #   publica-030 / publica-020: el instalador publico viejo frente al canal A (+ Instalar si preguntara).
 # Solo ASCII. Uso: pwsh -NoProfile -File cr54.ps1 -Caso X -Kit C:\prueba\kit -Evidencia DIR
@@ -120,7 +121,7 @@ switch ($Caso) {
   }
   'rechazos' {
     Instalar $i031
-    foreach ($c in @(@('2-otra-clave', 'B', 'firma_updater'), @('3a-byte-ulxp', 'C1', 'paquete'), @('3b-otro-escenario', 'C2', 'paquete'))) {
+    foreach ($c in @(@('2-otra-clave', 'B', 'firma_updater'), @('3a-byte-ulxp', 'C1', 'paquete'), @('3b-otro-escenario', 'C2', 'paquete'), @('3c-manifiesto-alterado', 'C3', 'paquete'))) {
       $s = Sesion $c[0] $c[1] 'Instalar'
       $f = Fase $s; $v = Version
       Apunta "caso $($c[0]): estado=$($s.j.estados[-1].v) buscar=$($s.j.buscar)"
