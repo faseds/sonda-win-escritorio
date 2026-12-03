@@ -18,6 +18,11 @@ New-Item -ItemType Directory -Force $ev | Out-Null
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 @("usuario=$([Environment]::UserName)", "admin=$admin", "sesion=$((Get-Process -Id $PID).SessionId)", "LOCALAPPDATA=$env:LOCALAPPDATA", "APPDATA=$env:APPDATA", "TEMP=$env:TEMP", '--- whoami /groups') + @(whoami /groups) |
   Set-Content -Encoding utf8 (Join-Path $Base "identidad-$Caso.txt")
+if ($Caso -in 'actualiza', 'rechazos', 'publica-030', 'publica-020') {
+  # KPMG CR-54: actualizador frente al canal de PRUEBA (c.yml).
+  & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'cr54.ps1') -Caso $Caso -Kit (Join-Path $Base 'kit') -Evidencia $ev
+  exit $LASTEXITCODE
+}
 $nuevo = Join-Path $Base 'inst\ulox-business-escritorio-setup.exe'
 $previo = Join-Path $Base 'prev\ulox-business-escritorio-setup.exe'
 if ($Caso -eq 'auto-business') {

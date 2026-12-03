@@ -1,0 +1,118 @@
+name: c
+# KPMG CR-54: actualizador del escritorio 0.3.1 de extremo a extremo en un Windows limpio, como usuario estandar, frente a
+# un canal de PRUEBA servido en local (edsitlab.github.io -> 127.0.0.1 con una CA de prueba en LocalMachine\Root). Los
+# binarios y canales de prueba llegan cifrados (asset k.bin de la release cr54-kit, secreto KCR54); los resultados salen
+# sellados (secreto PUB). Nada llega al sitio real ni a produccion: cortafuegos de salida para la app y WebView2, y la
+# parte nativa por proxy.mjs, que solo deja edsitlab.github.io (resuelto a 127.0.0.1).
+on:
+  push:
+    branches: [cr54]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  c:
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [actualiza, rechazos, publica-030, publica-020]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: preparar
+        shell: bash
+        env:
+          KCR54: ${{ secrets.KCR54 }}
+          GH_TOKEN: ${{ github.token }}
+          MSYS_NO_PATHCONV: '1'
+        run: |
+          set +x
+          mkdir -p o /c/prueba/kit /c/prueba/cif /c/prueba/tls
+          gh release download cr54-kit -R "$GITHUB_REPOSITORY" -p k.bin -D /c/prueba/cif
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KCR54 -in /c/prueba/cif/k.bin -out /c/prueba/cif/k.tgz
+          rm -f /c/prueba/cif/k.bin
+          tar -xzf /c/prueba/cif/k.tgz -C /c/prueba/kit
+          rm -f /c/prueba/cif/k.tgz
+          (cd /c/prueba/kit && sha256sum -c --quiet SHA256SUMS) > o/kit-sha.txt 2>&1 && echo kit-ok >> o/kit-sha.txt || echo kit-MAL >> o/kit-sha.txt
+          tail -1 o/kit-sha.txt
+          cd /c/prueba/tls
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:edsitlab.github.io' > ext.cnf
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj '/CN=ULOX sonda CR-54 CA de PRUEBA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2> /dev/null
+          openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj '/CN=edsitlab.github.io' 2> /dev/null
+          openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 2 -extfile ext.cnf 2> /dev/null
+          rm -f ca.key ca.srl srv.csr
+          openssl x509 -in srv.pem -noout -subject -issuer -ext subjectAltName > "$GITHUB_WORKSPACE/o/tls.txt"
+      - name: medir
+        shell: pwsh
+        timeout-minutes: 50
+        env:
+          CASO: ${{ matrix.caso }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $o = Join-Path $env:GITHUB_WORKSPACE 'o'
+          Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 's') 'C:\prueba\s'
+          & pwsh -NoProfile -File 'C:\prueba\s\cortafuegos.ps1' -Sal (Join-Path $o 'cortafuegos.txt')
+          # Sitio de PRUEBA: CA en LocalMachine\Root, hosts y servidor HTTPS en 443 (como admin, antes de bajar a estandar).
+          certutil -addstore -f Root 'C:\prueba\tls\ca.pem' *> (Join-Path $o 'certutil.txt')
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0.0.1 edsitlab.github.io`r`n::1 edsitlab.github.io" -Encoding ascii
+          ipconfig /flushdns | Out-Null
+          Set-Content -Path 'C:\prueba\canal-actual.txt' -Value 'A' -Encoding ascii -NoNewline
+          Move-Item 'C:\prueba\kit\canales' 'C:\prueba\canales'
+          $srv = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('C:\prueba\s\servidor.mjs', 'C:\prueba', 'C:\prueba\tls\srv.pem', 'C:\prueba\tls\srv.key', 'C:\prueba\servidor.log') -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $u = 'https://edsitlab.github.io/ulox-descargas/escritorio/ulox-escritorio/indice.json'
+          $chk = @("resolver: $((Resolve-DnsName edsitlab.github.io -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress }) -join ',')")
+          try { $w = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20; $chk += "Invoke-WebRequest (TLS del sistema): HTTP $($w.StatusCode) $($w.RawContentLength) B" } catch { $chk += "Invoke-WebRequest: error $($_.Exception.Message)" }
+          $chk += "curl.exe (schannel): $(& curl.exe -sS -o NUL -w '%{http_code}' $u 2>&1)"
+          $chk | Set-Content -Encoding utf8 (Join-Path $o 'sitio-prueba.txt'); $chk | Write-Host
+          $wv = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
+          @("caso=$env:CASO", "so=$([Environment]::OSVersion.VersionString)", "imagen=$env:ImageOS $env:ImageVersion", "webview2=$wv", "node=$(node --version)", "pwsh=$($PSVersionTable.PSVersion)") |
+            Set-Content -Encoding utf8 (Join-Path $o 'contexto.txt')
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $b = [byte[]]::new(18); [Security.Cryptography.RandomNumberGenerator]::Fill($b)
+          $pw = [Convert]::ToBase64String($b) + 'aA1!'
+          Write-Host "::add-mask::$pw"
+          $sp = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name 'ulxprueba' -Password $sp -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          Add-LocalGroupMember -Group 'Users' -Member 'ulxprueba' -ErrorAction SilentlyContinue
+          icacls 'C:\prueba\kit' /grant 'ulxprueba:(OI)(CI)RX' /T /Q | Out-Null
+          icacls 'C:\prueba\s' /grant 'ulxprueba:(OI)(CI)RX' /T /Q | Out-Null
+          icacls 'C:\prueba\canal-actual.txt' /grant 'ulxprueba:M' /Q | Out-Null
+          New-Item -ItemType Directory -Force 'C:\prueba\ev' | Out-Null
+          icacls 'C:\prueba\ev' /grant 'ulxprueba:(OI)(CI)M' /T /Q | Out-Null
+          icacls 'C:\prueba' /grant 'ulxprueba:M' /Q | Out-Null
+          $cred = [pscredential]::new("$env:COMPUTERNAME\ulxprueba", $sp)
+          $p = Start-Process -FilePath (Get-Command pwsh).Source -Credential $cred -LoadUserProfile -WorkingDirectory 'C:\prueba' `
+            -ArgumentList @('-NoProfile', '-File', 'C:\prueba\s\ejecutar.ps1', '-Caso', $env:CASO, '-Base', 'C:\prueba') `
+            -RedirectStandardOutput 'C:\prueba\run.log' -RedirectStandardError 'C:\prueba\run.err' -Wait -PassThru
+          $rc = $p.ExitCode
+          "rc=$rc segundos=$([int]$sw.Elapsed.TotalSeconds)" | Set-Content -Encoding utf8 (Join-Path $o 'rc.txt')
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          foreach ($f in 'run.log', 'run.err', 'servidor.log') { if (Test-Path "C:\prueba\$f") { Copy-Item "C:\prueba\$f" $o } }
+          Get-ChildItem 'C:\prueba' -Filter 'identidad-*.txt' | Copy-Item -Destination $o
+          if (Test-Path 'C:\prueba\ev') { Copy-Item -Recurse 'C:\prueba\ev' (Join-Path $o 'ev') }
+          Write-Host "rc=$rc"; exit 0
+      - name: sellar
+        if: always()
+        shell: bash
+        env:
+          PUB: ${{ secrets.PUB }}
+        run: |
+          set +x
+          mkdir -p z && printf '%s\n' "$PUB" > p.pem
+          tar -czf r.tgz o 2> /dev/null || true
+          K="$(openssl rand -hex 32)"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "pass:$K" -in r.tgz -out z/r.bin
+          printf '%s' "$K" | openssl pkeyutl -encrypt -pubin -inkey p.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out z/k.bin
+          rm -rf o r.tgz p.pem
+          echo ok
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r-${{ matrix.caso }}
+          path: z/
+          retention-days: 3
