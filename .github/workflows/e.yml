@@ -50,6 +50,7 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $o = Join-Path $env:GITHUB_WORKSPACE 'o'
           Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 's') 'C:\prueba\s'
+          & pwsh -NoProfile -File 'C:\prueba\s\cortafuegos.ps1' -Sal (Join-Path $o 'cortafuegos.txt')
           $wv = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
           @("caso=$env:CASO", "modo=$env:MODO", "so=$([Environment]::OSVersion.VersionString)", "imagen=$env:ImageOS $env:ImageVersion", "webview2=$wv",
             "node=$(node --version)", "pwsh=$($PSVersionTable.PSVersion)", "WinFsp=$([bool](Get-Service -Name 'WinFsp*' -ErrorAction SilentlyContinue))",
@@ -78,7 +79,7 @@ jobs:
           foreach ($f in 'run.log', 'run.err') { if (Test-Path "C:\prueba\$f") { Copy-Item "C:\prueba\$f" $o } }
           Get-ChildItem 'C:\prueba' -Filter 'identidad-*.txt' | Copy-Item -Destination $o
           if (Test-Path 'C:\prueba\ev') { Copy-Item -Recurse 'C:\prueba\ev' (Join-Path $o 'ev') }
-          Write-Host "rc=$rc"
+          Write-Host "rc=$rc"; exit 0
       - name: sellar
         if: always()
         shell: bash

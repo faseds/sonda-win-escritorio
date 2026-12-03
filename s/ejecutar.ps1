@@ -2,9 +2,14 @@
 # el entorno del padre: se recalculan LOCALAPPDATA/APPDATA/TEMP desde el token).
 param([Parameter(Mandatory = $true)][string]$Caso, [Parameter(Mandatory = $true)][string]$Base)
 $ErrorActionPreference = 'Continue'
-$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+# El perfil sale del registro por el SID del token (GetFolderPath expande %USERPROFILE% heredado del padre: 03-12 run
+# 47099234117 dio la carpeta del usuario del ejecutor).
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$perfil = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:USERPROFILE = $perfil
+$env:HOMEDRIVE = $perfil.Substring(0, 2); $env:HOMEPATH = $perfil.Substring(2)
+$env:LOCALAPPDATA = Join-Path $perfil 'AppData\Local'
+$env:APPDATA = Join-Path $perfil 'AppData\Roaming'
 $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'; $env:TMP = $env:TEMP
 $env:USERNAME = [Environment]::UserName
 New-Item -ItemType Directory -Force $env:TEMP | Out-Null

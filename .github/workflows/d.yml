@@ -39,6 +39,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 's') 'C:\prueba\s'
+          & pwsh -NoProfile -File 'C:\prueba\s\cortafuegos.ps1' -Sal (Join-Path $env:GITHUB_WORKSPACE 'o\cortafuegos.txt')
           & pwsh -NoProfile -File 'C:\prueba\s\diag.ps1' -Exe (Join-Path $env:LOCALAPPDATA 'ULOX Business\ulox-desktop.exe') -Sal (Join-Path $env:GITHUB_WORKSPACE 'o\diag') *> (Join-Path $env:GITHUB_WORKSPACE 'o\diag-run.log')
           exit 0
       - name: sellar
