@@ -1,0 +1,63 @@
+name: d
+on:
+  workflow_dispatch:
+    inputs:
+      etiqueta:
+        required: true
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: preparar
+        shell: bash
+        env:
+          KIN: ${{ secrets.KIN }}
+          GH_TOKEN: ${{ github.token }}
+          ETQ: ${{ inputs.etiqueta }}
+        run: |
+          set +x
+          mkdir -p o /c/prueba/inst /c/prueba/prev /c/prueba/cif
+          gh release download "$ETQ" -R "$GITHUB_REPOSITORY" -p i.bin -D /c/prueba/cif
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KIN -in /c/prueba/cif/i.bin -out /c/prueba/inst/ulox-business-escritorio-setup.exe
+          rm -f /c/prueba/cif/i.bin
+          curl -fsSL -o /c/prueba/prev/ulox-business-escritorio-setup.exe https://raw.githubusercontent.com/EDSITLAB/ulox-descargas/main/escritorio/business/windows-x64/ulox-business-escritorio-setup.exe
+          A="$(sha256sum /c/prueba/inst/ulox-business-escritorio-setup.exe | cut -d' ' -f1)"
+          B="$(sha256sum /c/prueba/prev/ulox-business-escritorio-setup.exe | cut -d' ' -f1)"
+          { echo "sha_nuevo=$A"; echo "sha_previo=$B"; } > o/sha.txt
+          cat o/sha.txt
+          test "$A" = 9ae18876cc56f524aafb02c3f6e9418c9d8a8a3a88690b94f9dca9c570ff8e75
+          test "$B" = 7384483ec4b2d92ec7f0294dec36b456517b0f09fad7f81fa4d1aed2450b4de0
+          echo sha-ok
+      - name: diag
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 's') 'C:\prueba\s'
+          & pwsh -NoProfile -File 'C:\prueba\s\diag.ps1' -Exe (Join-Path $env:LOCALAPPDATA 'ULOX Business\ulox-desktop.exe') -Sal (Join-Path $env:GITHUB_WORKSPACE 'o\diag') *> (Join-Path $env:GITHUB_WORKSPACE 'o\diag-run.log')
+          exit 0
+      - name: sellar
+        if: always()
+        shell: bash
+        env:
+          PUB: ${{ secrets.PUB }}
+        run: |
+          set +x
+          mkdir -p s && printf '%s\n' "$PUB" > p.pem
+          tar -czf r.tgz o 2> /dev/null || true
+          K="$(openssl rand -hex 32)"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "pass:$K" -in r.tgz -out s/r.bin
+          printf '%s' "$K" | openssl pkeyutl -encrypt -pubin -inkey p.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out s/k.bin
+          rm -rf o r.tgz p.pem
+          echo ok
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r-diag
+          path: s/
+          retention-days: 3
